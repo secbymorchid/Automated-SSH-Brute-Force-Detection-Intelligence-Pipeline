@@ -1,2 +1,14 @@
-# Automated-SSH-Brute-Force-Detection-Intelligence-Pipeline
-A custom-built, lightweight SIEM designed to secure Linux environments. This pipeline automates the extraction of failed login attempts and warehouses them in SQL for long-term analysis. It bridges the gap between raw logs and actionable threat intelligence, helping catch brute-force actors faster.
+# SSH Brute Force Detection Tool
+
+## Project Overview
+A lightweight "SIEM" tool built with **Linux (Bash)** and **SQL (SQLite)**. It monitors system logs for failed login attempts, parses the data, and stores it in a relational database for threat analysis.
+
+## Features
+- **Log Parsing:** Extracts IPs and Usernames from unstructured Linux logs using `grep` and `awk`.
+- **Database Storage:** Archives attack data using SQLite.
+- **Threat Intelligence:** Uses SQL queries to identify high-risk IP addresses.
+
+## How It Works
+1. **Extract:** The script reads `/var/log/auth.log`.
+2. **Transform:** It filters for "Failed password" and extracts the attacker's metadata.
+3. **Load:** It inserts the data into the `log_history` table.
