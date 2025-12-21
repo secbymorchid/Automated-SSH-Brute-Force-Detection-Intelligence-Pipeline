@@ -1,6 +1,6 @@
 #!/bin/bash
 
-LOG_FILE="logs/dummy_auth.log"
+LOG_FILE="sql/logs/dummy_auth.log"
 DB_NAME="security_project.db"
 
 grep "Failed password" "$LOG_FILE" | while read -r line; do
