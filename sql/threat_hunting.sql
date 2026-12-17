@@ -1,25 +1,44 @@
--- Security Analysis Queries for SSH Brute Force Detection
--- Usage: sqlite3 security_project.db < sql/threat_hunting.sql
+-- Keep the busiest five-minute window for each host and source address.
+-- Integer microseconds keep events just outside the boundary out of the count.
+WITH events AS (
+    SELECT host, ip_address, event_time,
+           CAST(strftime('%s', substr(event_time, 1, 19)) AS INTEGER) * 1000000
+           + CAST(substr(event_time, 21, 6) AS INTEGER) AS time_us
+    FROM log_history
+), windows AS (
+    SELECT host, ip_address, event_time,
+           COUNT(*) OVER (
+               PARTITION BY host, ip_address
+               ORDER BY time_us
+               RANGE BETWEEN 300000000 PRECEDING AND CURRENT ROW
+           ) AS failures
+    FROM events
+), ranked AS (
+    SELECT *, ROW_NUMBER() OVER (
+        PARTITION BY host, ip_address ORDER BY failures DESC, event_time
+    ) AS position
+    FROM windows
+    WHERE failures >= 5
+)
+SELECT host, ip_address, failures, event_time AS window_end_utc
+FROM ranked
+WHERE position = 1
+ORDER BY failures DESC, host, ip_address;
 
--- 1. Identify the Top Suspects (Most frequent attacking IPs)
--- This helps us determine which IP addresses to block in the firewall.
-SELECT ip_address, COUNT(*) as attempt_count 
-FROM log_history 
-GROUP BY ip_address 
-ORDER BY attempt_count DESC 
+-- These totals cover the whole database, including failures below the threshold.
+SELECT ip_address, COUNT(*) AS attempt_count
+FROM log_history
+GROUP BY ip_address
+ORDER BY attempt_count DESC, ip_address
 LIMIT 5;
 
--- 2. Identify Targeted Usernames
--- This reveals if attackers are guessing common names (admin, root) or specific employees.
-SELECT username, COUNT(*) as attempt_count 
-FROM log_history 
-GROUP BY username 
-ORDER BY attempt_count DESC 
+SELECT username, COUNT(*) AS attempt_count, SUM(invalid_user) AS invalid_user_count
+FROM log_history
+GROUP BY username
+ORDER BY attempt_count DESC, username
 LIMIT 5;
 
--- 3. Attack Timeline (Last 10 events)
--- Provides a real-time view of the most recent intrusion attempts.
-SELECT event_time, ip_address, username 
-FROM log_history 
-ORDER BY event_time DESC 
+SELECT event_time AS event_utc, host, ip_address, username
+FROM log_history
+ORDER BY event_time DESC, id DESC
 LIMIT 10;

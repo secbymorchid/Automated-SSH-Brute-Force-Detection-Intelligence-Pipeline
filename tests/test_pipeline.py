@@ -9,6 +9,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 SAMPLE = ROOT / "sql/logs/dummy_auth.log"
+WINDOW = ROOT / "tests/fixtures/window.log"
+REPORT = ROOT / "sql/threat_hunting.sql"
 COMMAND = (
     [sys.executable, ROOT / "scripts/ingest.py"]
     if os.name == "nt"
@@ -47,6 +49,53 @@ class PipelineTests(unittest.TestCase):
     def rows(self, query):
         with closing(sqlite3.connect(self.db)) as db:
             return db.execute(query).fetchall()
+
+    def reports(self):
+        query = ""
+        for line in REPORT.read_text().splitlines(keepends=True):
+            query += line
+            if sqlite3.complete_statement(query):
+                yield self.rows(query)
+                query = ""
+        self.assertFalse(query.strip())
+
+    def test_sample_totals_and_timeline(self):
+        self.run_import()
+        windows, sources, users, latest = self.reports()
+        self.assertEqual(windows, [])
+        self.assertEqual(
+            sources, [("10.0.0.5", 2), ("192.168.1.10", 2), ("203.0.113.8", 1)]
+        )
+        self.assertEqual(users, [("root", 2, 0), ("user1", 2, 0), ("admin", 1, 1)])
+        self.assertEqual(latest[0][0], "2025-12-10T10:15:30.000000Z")
+
+    def test_window_crosses_clock_boundary_and_excludes_other_hosts(self):
+        self.assertIn(
+            "Inserted 6, duplicates 0, malformed 0, ignored 1", self.run_import(WINDOW)
+        )
+        self.run_import(WINDOW)
+        windows, sources, _, _ = self.reports()
+        self.assertEqual(
+            windows, [("gateway", "192.0.2.7", 5, "2025-12-10T10:03:00.000000Z")]
+        )
+        self.assertEqual(sources, [("192.0.2.7", 6)])
+
+    def test_one_microsecond_outside_window(self):
+        self.log.write_text(WINDOW.read_text().replace("10:03:00Z", "10:03:00.000001Z"))
+        self.run_import(self.log)
+        self.assertEqual(next(self.reports()), [])
+
+    def test_busiest_window_wins_even_if_log_is_out_of_order(self):
+        self.log.write_text(
+            failure("2025-12-10T10:02:59Z")
+            + failure("2025-12-10T10:02:59Z", ip="192.0.2.9")
+            + WINDOW.read_text()
+        )
+        self.run_import(self.log)
+        self.assertEqual(
+            next(self.reports()),
+            [("gateway", "192.0.2.7", 6, "2025-12-10T10:03:00.000000Z")],
+        )
 
     def test_original_sample_includes_valid_and_invalid_users(self):
         self.assertIn("Inserted 5", self.run_import())
