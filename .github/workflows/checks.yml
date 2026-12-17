@@ -1,0 +1,43 @@
+name: SSH log checks
+
+on: [push, pull_request]
+
+permissions:
+  contents: read
+
+jobs:
+  pipeline:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@df4cb1c069e1874edd31b4311f1884172cec0e10 # v6.0.3
+        with:
+          persist-credentials: false
+
+      - name: Check the Bash entry point
+        run: |
+          bash -n scripts/monitor.sh
+          shellcheck scripts/monitor.sh
+          sqlite3 --version
+
+      - name: Test log imports and report queries
+        run: python3 -m unittest discover -s tests -v
+
+      - name: Run the two examples from the README
+        shell: bash
+        run: |
+          {
+            echo '### Original five records, imported twice'
+            echo '```text'
+            ./scripts/monitor.sh
+            ./scripts/monitor.sh
+            ./scripts/monitor.sh --report
+            echo '```'
+            echo '### Five failures on one host in five minutes'
+            echo '```text'
+            ./scripts/monitor.sh --db window.db tests/fixtures/window.log
+            ./scripts/monitor.sh --report window.db
+            echo '```'
+          } | tee -a "$GITHUB_STEP_SUMMARY"
+          test "$(sqlite3 security_project.db 'SELECT count(*) FROM log_history')" = 5
+          ./scripts/monitor.sh --report window.db | grep -E '^gateway +192\.0\.2\.7 +5 +2025-12-10T10:03:00'
