@@ -195,6 +195,21 @@ class PipelineTests(unittest.TestCase):
         self.run_import(self.log, ok=False)
         self.assertFalse(self.db.exists())
 
+    def test_using_the_log_as_the_database_leaves_it_untouched(self):
+        self.log.touch()
+        message = self.run_import("--db", self.log, self.log, ok=False)
+        self.assertIn("separate from the input", message)
+        self.assertEqual(self.log.read_bytes(), b"")
+
+    def test_link_to_the_input_cannot_be_used_as_a_database(self):
+        self.log.touch()
+        try:
+            os.link(self.log, self.db)
+        except PermissionError:
+            self.skipTest("This environment blocks hard links")
+        self.run_import(self.log, ok=False)
+        self.assertEqual(self.log.read_bytes(), b"")
+
     def test_empty_file_is_a_noop(self):
         self.log.touch()
         self.assertIn("Read 0 lines. Inserted 0", self.run_import(self.log))

@@ -130,6 +130,10 @@ def main():
     if args.year is None and args.log.resolve() == SAMPLE:
         args.year = 2025
 
+    # SQLite can turn an empty input file into a database, even via a symlink.
+    if args.db.exists() and args.log.samefile(args.db):
+        cli.error("Choose a database file separate from the input log.")
+
     os.umask(0o077)
     with args.log.open("rb") as log, closing(sqlite3.connect(args.db)) as db, db:
         columns = {row[1] for row in db.execute("PRAGMA table_info(log_history)")}
